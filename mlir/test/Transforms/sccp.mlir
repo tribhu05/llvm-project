@@ -366,3 +366,77 @@ func.func @no_inplace_extract_fold_of_speculative_constant(%a: f32, %b: f32) -> 
 ^bb2:
   return %e : f32
 }
+
+// -----
+
+// Regression test for https://github.com/llvm/llvm-project/issues/251108:
+// SCCP must detect the poison index (-1) after in-place folding of the
+// constant dynamic index and fold `vector.extract` to `ub.poison` instead of
+// accessing `from_elements` at index -1.
+
+// CHECK-LABEL: func @extract_poison_idx
+func.func @extract_poison_idx(%a: f32, %b: f32) -> f32 {
+  // CHECK: %[[POISON:.*]] = ub.poison : f32
+  // CHECK-NOT: vector.extract
+  // CHECK: return %[[POISON]] : f32
+  %c_neg1_i32 = arith.constant -1 : i32
+  %c0_i32 = arith.constant 0 : i32
+  %c2_i32 = arith.constant 2 : i32
+  %v = vector.from_elements %a, %b : vector<2xf32>
+  cf.br ^bb1(%c_neg1_i32 : i32)
+^bb1(%iv: i32):
+  %idx = arith.index_cast %iv : i32 to index
+  %e = vector.extract %v[%idx] : f32 from vector<2xf32>
+  %next = arith.addi %iv, %c0_i32 : i32
+  %cond = arith.cmpi ne, %next, %c2_i32 : i32
+  cf.cond_br %cond, ^bb1(%next : i32), ^bb2
+^bb2:
+  return %e : f32
+}
+
+// -----
+
+// Speculative poison index (-1) on the first visit of ^bb1 must not crash and
+// must be reverted when the back edge widens %iv to overdefined.
+
+// CHECK-LABEL: func @no_inplace_extract_fold_of_speculative_poison
+func.func @no_inplace_extract_fold_of_speculative_poison(%a: f32, %b: f32) -> f32 {
+  %c_neg1_i32 = arith.constant -1 : i32
+  %c1_i32 = arith.constant 1 : i32
+  %c2_i32 = arith.constant 2 : i32
+  %v = vector.from_elements %a, %b : vector<2xf32>
+  cf.br ^bb1(%c_neg1_i32 : i32)
+// CHECK: ^bb1(%[[IV:.*]]: i32):
+^bb1(%iv: i32):
+  // CHECK: %[[IDX:.*]] = arith.index_cast %[[IV]] : i32 to index
+  %idx = arith.index_cast %iv : i32 to index
+  // CHECK: vector.extract %{{.*}}[%[[IDX]]] : f32 from vector<2xf32>
+  %e = vector.extract %v[%idx] : f32 from vector<2xf32>
+  %next = arith.addi %iv, %c1_i32 : i32
+  %cond = arith.cmpi ne, %next, %c2_i32 : i32
+  cf.cond_br %cond, ^bb1(%next : i32), ^bb2
+^bb2:
+  return %e : f32
+}
+
+// -----
+
+// CHECK-LABEL: func @insert_poison_idx
+func.func @insert_poison_idx(%val: f32) -> vector<2xf32> {
+  // CHECK: %[[POISON:.*]] = ub.poison : vector<2xf32>
+  // CHECK-NOT: vector.insert
+  // CHECK: return %[[POISON]] : vector<2xf32>
+  %c_neg1_i32 = arith.constant -1 : i32
+  %c0_i32 = arith.constant 0 : i32
+  %c2_i32 = arith.constant 2 : i32
+  %cst = arith.constant dense<0.0> : vector<2xf32>
+  cf.br ^bb1(%c_neg1_i32 : i32)
+^bb1(%iv: i32):
+  %idx = arith.index_cast %iv : i32 to index
+  %ins = vector.insert %val, %cst[%idx] : f32 into vector<2xf32>
+  %next = arith.addi %iv, %c0_i32 : i32
+  %cond = arith.cmpi ne, %next, %c2_i32 : i32
+  cf.cond_br %cond, ^bb1(%next : i32), ^bb2
+^bb2:
+  return %ins : vector<2xf32>
+}

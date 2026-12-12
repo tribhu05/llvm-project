@@ -2350,8 +2350,10 @@ OpFoldResult ExtractOp::fold(FoldAdaptor adaptor) {
   SmallVector<Value> operands = {getSource()};
   auto inplaceFolded = extractInsertFoldConstantOp(*this, adaptor, operands);
 
+  // Inspect `getStaticPosition()` rather than `adaptor.getStaticPosition()` so
+  // poison indices folded in-place above are caught before subsequent folds.
   if (auto res = foldPoisonIndexInsertExtractOp(
-          getContext(), adaptor.getStaticPosition(), kPoisonIndex))
+          getContext(), getStaticPosition(), kPoisonIndex))
     return res;
   if (auto res = foldDenseElementsAttrSrcExtractOp(*this, adaptor.getSource()))
     return res;
@@ -4126,10 +4128,12 @@ OpFoldResult InsertOp::fold(FoldAdaptor adaptor) {
   SmallVector<Value> operands = {getValueToStore(), getDest()};
   auto inplaceFolded = extractInsertFoldConstantOp(*this, adaptor, operands);
 
-  if (auto res = foldInsertUseChain(*this))
-    return res;
+  // Inspect `getStaticPosition()` rather than `adaptor.getStaticPosition()` so
+  // poison indices folded in-place above are caught before subsequent folds.
   if (auto res = foldPoisonIndexInsertExtractOp(
-          getContext(), adaptor.getStaticPosition(), kPoisonIndex))
+          getContext(), getStaticPosition(), kPoisonIndex))
+    return res;
+  if (auto res = foldInsertUseChain(*this))
     return res;
   if (auto res = foldDenseElementsAttrDestInsertOp(
           *this, adaptor.getValueToStore(), adaptor.getDest(),
