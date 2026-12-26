@@ -1641,23 +1641,23 @@ exit:
 define i16 @poison_lane_isolation_subvec(<2 x i32> %init, <2 x i16> %v) {
 ; CHECK-LABEL: @poison_lane_isolation_subvec(
 ; CHECK-NEXT:  entry:
-; CHECK-NEXT:    [[A_SROA_0:%.*]] = alloca <2 x i32>, align 8
-; CHECK-NEXT:    store <2 x i32> [[INIT:%.*]], ptr [[A_SROA_0]], align 8
-; CHECK-NEXT:    store <2 x i16> [[V:%.*]], ptr [[A_SROA_0]], align 8
-; CHECK-NEXT:    [[A_SROA_0_0_A_SROA_0_0_LD:%.*]] = load <2 x i16>, ptr [[A_SROA_0]], align 8
+; CHECK-NEXT:    [[TMP0:%.*]] = bitcast <2 x i32> [[INIT:%.*]] to <4 x i16>
+; CHECK-NEXT:    [[A_SROA_0_0_VEC_EXPAND:%.*]] = shufflevector <2 x i16> [[V:%.*]], <2 x i16> poison, <4 x i32> <i32 0, i32 1, i32 poison, i32 poison>
+; CHECK-NEXT:    [[A_SROA_0_0_VECBLEND:%.*]] = shufflevector <4 x i16> [[A_SROA_0_0_VEC_EXPAND]], <4 x i16> [[TMP0]], <4 x i32> <i32 0, i32 1, i32 6, i32 7>
+; CHECK-NEXT:    [[A_SROA_0_0_A_SROA_0_0_LD:%.*]] = shufflevector <4 x i16> [[A_SROA_0_0_VECBLEND]], <4 x i16> poison, <2 x i32> <i32 0, i32 1>
 ; CHECK-NEXT:    [[ELT0:%.*]] = extractelement <2 x i16> [[A_SROA_0_0_A_SROA_0_0_LD]], i32 0
 ; CHECK-NEXT:    ret i16 [[ELT0]]
 ;
 ; DEBUG-LABEL: @poison_lane_isolation_subvec(
 ; DEBUG-NEXT:  entry:
-; DEBUG-NEXT:    [[A_SROA_0:%.*]] = alloca <2 x i32>, align 8, !dbg [[DBG626:![0-9]+]]
-; DEBUG-NEXT:      #dbg_value(ptr [[A_SROA_0]], [[META623:![0-9]+]], !DIExpression(), [[DBG626]])
-; DEBUG-NEXT:      #dbg_value(ptr undef, [[META623]], !DIExpression(), [[DBG626]])
-; DEBUG-NEXT:    store <2 x i32> [[INIT:%.*]], ptr [[A_SROA_0]], align 8, !dbg [[DBG627:![0-9]+]]
-; DEBUG-NEXT:    store <2 x i16> [[V:%.*]], ptr [[A_SROA_0]], align 8, !dbg [[DBG628:![0-9]+]]
-; DEBUG-NEXT:    [[A_SROA_0_0_A_SROA_0_0_LD:%.*]] = load <2 x i16>, ptr [[A_SROA_0]], align 8, !dbg [[DBG629:![0-9]+]]
-; DEBUG-NEXT:      #dbg_value(<2 x i16> [[A_SROA_0_0_A_SROA_0_0_LD]], [[META624:![0-9]+]], !DIExpression(), [[DBG629]])
-; DEBUG-NEXT:    [[ELT0:%.*]] = extractelement <2 x i16> [[A_SROA_0_0_A_SROA_0_0_LD]], i32 0, !dbg [[DBG630:![0-9]+]]
+; DEBUG-NEXT:      #dbg_value(ptr poison, [[META623:![0-9]+]], !DIExpression(), [[META626:![0-9]+]])
+; DEBUG-NEXT:      #dbg_value(ptr undef, [[META623]], !DIExpression(), [[META626]])
+; DEBUG-NEXT:    [[TMP0:%.*]] = bitcast <2 x i32> [[INIT:%.*]] to <4 x i16>, !dbg [[DBG627:![0-9]+]]
+; DEBUG-NEXT:    [[A_SROA_0_0_VEC_EXPAND:%.*]] = shufflevector <2 x i16> [[V:%.*]], <2 x i16> poison, <4 x i32> <i32 0, i32 1, i32 poison, i32 poison>, !dbg [[DBG628:![0-9]+]]
+; DEBUG-NEXT:    [[A_SROA_0_0_VECBLEND:%.*]] = shufflevector <4 x i16> [[A_SROA_0_0_VEC_EXPAND]], <4 x i16> [[TMP0]], <4 x i32> <i32 0, i32 1, i32 6, i32 7>, !dbg [[DBG628]]
+; DEBUG-NEXT:    [[A_SROA_0_0_VEC_EXTRACT:%.*]] = shufflevector <4 x i16> [[A_SROA_0_0_VECBLEND]], <4 x i16> poison, <2 x i32> <i32 0, i32 1>, !dbg [[DBG629:![0-9]+]]
+; DEBUG-NEXT:      #dbg_value(<2 x i16> [[A_SROA_0_0_VEC_EXTRACT]], [[META624:![0-9]+]], !DIExpression(), [[DBG629]])
+; DEBUG-NEXT:    [[ELT0:%.*]] = extractelement <2 x i16> [[A_SROA_0_0_VEC_EXTRACT]], i32 0, !dbg [[DBG630:![0-9]+]]
 ; DEBUG-NEXT:      #dbg_value(i16 [[ELT0]], [[META625:![0-9]+]], !DIExpression(), [[DBG630]])
 ; DEBUG-NEXT:    ret i16 [[ELT0]], !dbg [[DBG631:![0-9]+]]
 ;
@@ -1763,6 +1763,66 @@ entry:
   %ld = load <4 x i16>, ptr %a, align 8
   %elt0 = extractelement <4 x i16> %ld, i32 0
   ret i16 %elt0
+}
+
+define i16 @poison_lane_isolation_memcpy_out(ptr %dst, i16 %p) {
+; CHECK-LABEL: @poison_lane_isolation_memcpy_out(
+; CHECK-NEXT:  entry:
+; CHECK-NEXT:    [[V:%.*]] = insertelement <4 x i16> <i16 42, i16 0, i16 0, i16 0>, i16 [[P:%.*]], i32 1
+; CHECK-NEXT:    store <4 x i16> [[V]], ptr [[DST:%.*]], align 8
+; CHECK-NEXT:    [[R:%.*]] = load i16, ptr [[DST]], align 8
+; CHECK-NEXT:    ret i16 [[R]]
+;
+; DEBUG-LABEL: @poison_lane_isolation_memcpy_out(
+; DEBUG-NEXT:  entry:
+; DEBUG-NEXT:      #dbg_value(ptr poison, [[META669:![0-9]+]], !DIExpression(), [[META672:![0-9]+]])
+; DEBUG-NEXT:      #dbg_value(ptr undef, [[META669]], !DIExpression(), [[META672]])
+; DEBUG-NEXT:    [[V:%.*]] = insertelement <4 x i16> <i16 42, i16 0, i16 0, i16 0>, i16 [[P:%.*]], i32 1, !dbg [[DBG673:![0-9]+]]
+; DEBUG-NEXT:      #dbg_value(<4 x i16> [[V]], [[META670:![0-9]+]], !DIExpression(), [[DBG673]])
+; DEBUG-NEXT:    store <4 x i16> [[V]], ptr [[DST:%.*]], align 8, !dbg [[DBG674:![0-9]+]]
+; DEBUG-NEXT:    [[R:%.*]] = load i16, ptr [[DST]], align 8, !dbg [[DBG675:![0-9]+]]
+; DEBUG-NEXT:      #dbg_value(i16 [[R]], [[META671:![0-9]+]], !DIExpression(), [[DBG675]])
+; DEBUG-NEXT:    ret i16 [[R]], !dbg [[DBG676:![0-9]+]]
+;
+entry:
+  %a = alloca [8 x i8], align 8
+  store <2 x i32> zeroinitializer, ptr %a, align 8
+  %v = insertelement <4 x i16> <i16 42, i16 0, i16 0, i16 0>, i16 %p, i32 1
+  store <4 x i16> %v, ptr %a, align 8
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %dst, ptr align 8 %a, i64 8, i1 false)
+  %r = load i16, ptr %dst, align 8
+  ret i16 %r
+}
+
+define <8 x i4> @poison_lane_isolation_int_fallback() {
+; CHECK-LABEL: @poison_lane_isolation_int_fallback(
+; CHECK-NEXT:  entry:
+; CHECK-NEXT:    [[A_SROA_0_2_VECBLEND:%.*]] = shufflevector <8 x i8> <i8 poison, i8 poison, i8 0, i8 0, i8 0, i8 0, i8 poison, i8 poison>, <8 x i8> zeroinitializer, <8 x i32> <i32 8, i32 9, i32 2, i32 3, i32 4, i32 5, i32 14, i32 15>
+; CHECK-NEXT:    [[A_SROA_0_4_VEC_EXTRACT:%.*]] = shufflevector <8 x i8> bitcast (<4 x i16> <i16 1, i16 poison, i16 2, i16 3> to <8 x i8>), <8 x i8> poison, <4 x i32> <i32 4, i32 5, i32 6, i32 7>
+; CHECK-NEXT:    [[TMP0:%.*]] = bitcast <4 x i8> [[A_SROA_0_4_VEC_EXTRACT]] to <8 x i4>
+; CHECK-NEXT:    ret <8 x i4> [[TMP0]]
+;
+; DEBUG-LABEL: @poison_lane_isolation_int_fallback(
+; DEBUG-NEXT:  entry:
+; DEBUG-NEXT:      #dbg_value(ptr poison, [[META679:![0-9]+]], !DIExpression(), [[META683:![0-9]+]])
+; DEBUG-NEXT:      #dbg_value(ptr undef, [[META679]], !DIExpression(), [[META683]])
+; DEBUG-NEXT:      #dbg_value(ptr undef, [[META680:![0-9]+]], !DIExpression(), [[META684:![0-9]+]])
+; DEBUG-NEXT:    [[A_SROA_0_2_VECBLEND:%.*]] = shufflevector <8 x i8> <i8 poison, i8 poison, i8 0, i8 0, i8 0, i8 0, i8 poison, i8 poison>, <8 x i8> zeroinitializer, <8 x i32> <i32 8, i32 9, i32 2, i32 3, i32 4, i32 5, i32 14, i32 15>, !dbg [[DBG685:![0-9]+]]
+; DEBUG-NEXT:      #dbg_value(ptr undef, [[META681:![0-9]+]], !DIExpression(), [[META686:![0-9]+]])
+; DEBUG-NEXT:    [[A_SROA_0_4_VEC_EXTRACT:%.*]] = shufflevector <8 x i8> bitcast (<4 x i16> <i16 1, i16 poison, i16 2, i16 3> to <8 x i8>), <8 x i8> poison, <4 x i32> <i32 4, i32 5, i32 6, i32 7>, !dbg [[DBG687:![0-9]+]]
+; DEBUG-NEXT:    [[TMP0:%.*]] = bitcast <4 x i8> [[A_SROA_0_4_VEC_EXTRACT]] to <8 x i4>, !dbg [[DBG687]]
+; DEBUG-NEXT:      #dbg_value(<8 x i4> [[TMP0]], [[META682:![0-9]+]], !DIExpression(), [[DBG687]])
+; DEBUG-NEXT:    ret <8 x i4> [[TMP0]], !dbg [[DBG688:![0-9]+]]
+;
+entry:
+  %a = alloca [8 x i8], align 8
+  store <2 x i32> zeroinitializer, ptr %a, align 8
+  %q = getelementptr inbounds i8, ptr %a, i64 2
+  store <4 x i8> zeroinitializer, ptr %q, align 2
+  store <4 x i16> <i16 1, i16 poison, i16 2, i16 3>, ptr %a, align 8
+  %h = getelementptr inbounds i8, ptr %a, i64 4
+  %l = load <8 x i4>, ptr %h, align 4
+  ret <8 x i4> %l
 }
 
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
